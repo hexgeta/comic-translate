@@ -1,0 +1,9 @@
+pillow
+numpy
+scipy
+opencv-python-headless
+rapidocr-onnxruntime
+pymupdf
+fugashi
+unidic-lite
+jaconv

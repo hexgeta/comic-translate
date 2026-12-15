@@ -1,0 +1,6 @@
+#!/bin/bash
+# Entry point: English comic (PDF/CBZ/folder of images) -> re-lettered translated PDF.
+# See comic.py --help for options.
+set -e
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+exec "$HERE/.venv/bin/python" -I "$HERE/comic.py" "$@"
