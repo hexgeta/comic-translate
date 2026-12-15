@@ -445,6 +445,14 @@ def layout_text(text, d, rows, lh, clamp, shape=None, ruby=True, avoid=(), drawn
             if DEBUG: print("  shape", r[1], text[:12], flush=True)
             return r + (groups,)
     if DEBUG: print("  rows-mode", "noshape" if not shape else ("leaky" if comp is None else "nofit"), text[:12], flush=True)
+    if shape:
+        # only trust the traced outline here if it actually covers every English row (a shout
+        # balloon's grey inner ring can stop the rays short of the text)
+        for yc, x0, x1 in rows:
+            yy, xx = int(yc) - SY0, int((x0 + x1) / 2) - SX0
+            if not (0 <= yy < SM.shape[0] and 0 <= xx < SM.shape[1] and SM[yy].any()):
+                shape = None
+                break
 
     def at(ya, yb):
         ymid = (ya + yb) / 2
