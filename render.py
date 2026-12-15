@@ -169,7 +169,7 @@ def wrap_widths(text, f, d, widths):
             return None  # never chop a short word (or any word in the first pass); try another size/position
         if not CJK:
             return None  # words are never split in space-separated languages
-        if len(seg.rstrip("".join(NO_START))) <= 6 and tl(seg) > widths[min(i + 1, len(widths) - 1)]:
+        if cur and len(seg.rstrip("".join(NO_START))) <= 6 and tl(seg) > widths[min(i + 1, len(widths) - 1)]:
             return None  # a short word too wide for the next line: try another size, don't chop it
         if tl(seg) > widths[min(i + 1, len(widths) - 1)] or not cur:
             # phrase longer than a whole line: fall back to characters
