@@ -959,7 +959,8 @@ def share_blocks(items, byid):
 def line_box(d, f, size, x, y, l):
     """Where one drawn line sits: its box (furigana band included) and the x offset of
     every character boundary, so a reader app can tell which character was tapped."""
-    xs = [round(d.textlength(l[:i], font=f), 1) for i in range(len(l) + 1)]
+    xs = [round(float(d.textlength(l[:i], font=f)), 1) for i in range(len(l) + 1)]
+    x, y, size = float(x), float(y), float(size)  # numpy ints from the page geometry aren't JSON
     return {"text": l, "x": round(x, 1), "y0": round(y - size * (RUBY + 0.15)), "y1": round(y + size * 1.05),
             "xs": xs}
 
