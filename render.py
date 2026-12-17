@@ -30,6 +30,7 @@ blocks_all = json.load(open(wd / "blocks.json"))
 # typical lettering height of this book: caps the size in roomy balloons with small English
 LH_BOOK = float(np.median([b["lh"] for pdx in blocks_all.values() for b in pdx["blocks"]] or [30]))
 (wd / "pages_tr").mkdir(exist_ok=True)
+(wd / "layout").mkdir(exist_ok=True)
 
 # Kinsoku: characters that may not start a line / end a line.
 NO_START = set("、。，．・：；？！ー～…‥）」』】〉》〕」ゃゅょぁぃぅぇぉっャュョァィゥェォッ!?」』)")
@@ -955,14 +956,30 @@ def share_blocks(items, byid):
     return out
 
 
+def line_box(d, f, size, x, y, l):
+    """Where one drawn line sits: its box (furigana band included) and the x offset of
+    every character boundary, so a reader app can tell which character was tapped."""
+    xs = [round(d.textlength(l[:i], font=f), 1) for i in range(len(l) + 1)]
+    return {"text": l, "x": round(x, 1), "y0": round(y - size * (RUBY + 0.15)), "y1": round(y + size * 1.05),
+            "xs": xs}
+
+
+def save_layout(page, size, balloons):
+    """layout/<page>.json: every balloon's Japanese as drawn, line by line, with the
+    English it replaced. Not used by the PDF; it is what makes the text tappable."""
+    (wd / "layout" / f"{page}.json").write_text(json.dumps(
+        {"size": list(size), "balloons": balloons}, ensure_ascii=False))
+
+
 def render(page):
     pd = blocks_all[page]
     res_p = wd / "out" / f"{page}.json"
     if page in KEEP_PAGES:  # e.g. the cover: art/logo kept as published
-        Image.open(wd / "pages" / f"{page}.jpg").convert("RGB").save(wd / "pages_tr" / f"{page}.jpg", quality=92); return "cover kept"
+        im = Image.open(wd / "pages" / f"{page}.jpg").convert("RGB")
+        im.save(wd / "pages_tr" / f"{page}.jpg", quality=92); save_layout(page, im.size, []); return "cover kept"
     img = Image.open(wd / "pages" / f"{page}.jpg").convert("RGB")
     if not res_p.exists():
-        img.save(wd / "pages_tr" / f"{page}.jpg", quality=92); return "no translation"
+        img.save(wd / "pages_tr" / f"{page}.jpg", quality=92); save_layout(page, img.size, []); return "no translation"
     res = json.load(open(res_p))
     byid = {b["id"]: b for b in pd["blocks"]}
     a = np.asarray(img).copy()
@@ -986,19 +1003,25 @@ def render(page):
             fh = load_font(int(size * 1.4))
             step = size * 1.7
             layout, y = [], Y0
-            for it in items:
+            for k, it in enumerate(items):
                 tr = fullwidth(it["tr"])
                 head = len(tr) <= 8 and (tr.endswith("。") or it.get("en", "").isupper())
                 ff = fh if head else f
                 ls = wrap_widths(tr, ff, d, [W] * 200) or [tr]
                 for l in ls:
-                    layout.append((X0, y, l, ff)); y += (size * 1.4 * 1.5) if head else step
+                    layout.append((X0, y, l, ff, k)); y += (size * 1.4 * 1.5) if head else step
                 y += step * 0.8
             if y <= Y1 + step:
                 break
-        for x, y, l, ff in layout:
+        para = {}
+        for x, y, l, ff, k in layout:
             d.text((x, y), l, font=ff, fill=(20, 20, 20))
+            fs = ff.size
+            b = para.setdefault(k, {"en": items[k].get("en", ""), "lines": []})
+            # prose is drawn from its origin; line_box wants the ink top, as draw_lines has it
+            b["lines"].append(line_box(d, ff, fs, x, y + fs * INK, l))
         out.save(wd / "pages_tr" / f"{page}.jpg", quality=92)
+        save_layout(page, out.size, [dict(b, text="".join(ln["text"] for ln in b["lines"])) for _, b in sorted(para.items())])
         return f"text page, {len(items)} paragraphs"
     item_bs = share_blocks(res["items"], byid)
     jobs = []
@@ -1024,10 +1047,11 @@ def render(page):
             parts = split_item(groups, it["tr"]) if apart else None
             if parts:
                 for grp, p in zip(groups, parts):
-                    jobs.append((grp, p))
+                    jobs.append((grp, p, it.get("en", "")))
                 continue
-        jobs.append((bs, it["tr"]))
-    for bs, tr_raw in jobs:
+        jobs.append((bs, it["tr"], it.get("en", "")))
+    ens = []
+    for bs, tr_raw, en in jobs:
         lh = float(np.median([b["lh"] for b in bs]))
         tb = [min(b["box"][0] for b in bs), min(b["box"][1] for b in bs),
               max(b["box"][2] for b in bs), max(b["box"][3] for b in bs)]
@@ -1083,7 +1107,7 @@ def render(page):
         widths = [r[2] - r[1] for r in rws[:-1]]
         uniform = len(widths) >= 5 and (max(widths) - min(widths)) < 0.15 * max(widths)
         left = min(r[1] for r in rws) if (clamp is None and uniform) else None
-        places.append((tr, rws, lh, clamp, left))
+        places.append((tr, rws, lh, clamp, left)); ens.append(en)
     for text, rows, lh, clamp, left in places:
         clean_block(a, g, rows, lh)
     gl = np.asarray(Image.fromarray(a).convert("L"))
@@ -1113,14 +1137,20 @@ def render(page):
     out = Image.fromarray(a)
     d = ImageDraw.Draw(out)
     drawn = []  # Japanese already set: later balloons (joined twins) must not slide into it
-    for text, rows, lh, clamp, left, shape, avoid in shapes:
+    balloons = []
+    for (text, rows, lh, clamp, left, shape, avoid), en in zip(shapes, ens):
         f, size, placed, groups = layout_text(text, d, rows, lh, clamp, shape, avoid=avoid + drawn, drawn=drawn)
         draw_lines(d, f, size, placed, groups, left)
+        lines = []
         for cx, y, l in placed:
             w = d.textlength(l, font=f)
             x = left if left is not None else cx - w / 2
             drawn.append((x - size * 0.2, y - size * (RUBY + 0.2), x + w + size * 0.2, y + size * 1.1))
+            lines.append(line_box(d, f, size, x, y, l))
+        if lines:
+            balloons.append({"text": "".join(ln["text"] for ln in lines), "en": en, "lines": lines})
     out.save(wd / "pages_tr" / f"{page}.jpg", quality=92)
+    save_layout(page, out.size, balloons)
     return f"{len(places)} balloons"
 
 
