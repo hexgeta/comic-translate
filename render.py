@@ -194,96 +194,9 @@ def wrap_widths(text, f, d, widths):
     return [l.rstrip() for l in lines]
 
 
-import fugashi, jaconv
-_tagger = fugashi.Tagger()
+from furigana import ruby_groups, _is_kanji  # noqa: E402  (UniDic readings, shared with the layout files)
 RUBY = 0.5   # furigana size relative to the text
 GAP = 1.10   # text line height (without furigana) relative to size
-
-
-def _is_kanji(ch):
-    return "\u4e00" <= ch <= "\u9fff" or ch in "々〆ヵヶ"
-
-
-# UniDic splits 父さん into 父 + さん and reads 父 alone (ちち); with an honorific
-# the spoken reading is とう/かあ/にい/ねえ.
-FAMILY = {"父": "とう", "母": "かあ", "兄": "にい", "姉": "ねえ"}
-FAMILY_SUFFIX = ("さん", "ちゃん", "様", "さま")
-# Readings UniDic picks that are not the everyday spoken one.
-READING_FIX = {"明日": "あした"}
-
-
-def ruby_groups(text):
-    """[(start, end, hiragana)] for every run of kanji, readings from UniDic; okurigana trimmed."""
-    out, pos = [], 0
-    words = list(_tagger(text))
-    for n, w in enumerate(words):
-        sfc = w.surface
-        i = text.find(sfc, pos)
-        if i < 0:
-            continue
-        pos = i + len(sfc)
-        if not any(_is_kanji(c) for c in sfc):
-            continue
-        nxt = words[n + 1].surface if n + 1 < len(words) else ""
-        if sfc in FAMILY and nxt.startswith(FAMILY_SUFFIX):
-            out.append((i, i + 1, FAMILY[sfc]))
-            continue
-        if sfc in READING_FIX:
-            out.append((i, i + len(sfc), READING_FIX[sfc]))
-            continue
-        kana = getattr(w.feature, "kana", None)
-        if not kana or kana == "*":
-            continue
-        rd = jaconv.kata2hira(kana)
-        s0, s1 = 0, len(sfc)
-        while s1 > s0 and not _is_kanji(sfc[s1 - 1]) and rd and rd[-1] == jaconv.kata2hira(sfc[s1 - 1]):
-            s1 -= 1; rd = rd[:-1]
-        while s0 < s1 and not _is_kanji(sfc[s0]) and rd and rd[0] == jaconv.kata2hira(sfc[s0]):
-            s0 += 1; rd = rd[1:]
-        if rd and s1 > s0:
-            chunks = _split_inner_kana(sfc[s0:s1], rd)
-            if chunks:
-                k = i + s0
-                for base, r in chunks:
-                    if r:
-                        out.append((k, k + len(base), r))
-                    k += len(base)
-            else:
-                out.append((i + s0, i + s1, rd))
-    return out
-
-
-def _split_inner_kana(base, rd):
-    """化け物/ばけもの -> [(化,ば), (け,None), (物,もの)] so each kanji run gets only its own
-    reading and inner kana stay bare. None when the reading doesn't line up (rendaku,
-    irregulars) -> caller keeps one block. Port of reading app splitMiddleAtInternalHiragana."""
-    runs = []
-    for ch in base:
-        kind = "kanji" if _is_kanji(ch) else "kana"
-        if runs and runs[-1][0] == kind:
-            runs[-1][1] += ch
-        else:
-            runs.append([kind, ch])
-    if len(runs) < 2:
-        return None
-    out, cur = [], 0
-    for n, (kind, t) in enumerate(runs):
-        if kind == "kana":
-            if rd[cur:cur + len(t)] != jaconv.kata2hira(t):
-                return None
-            out.append((t, None)); cur += len(t)
-            continue
-        if n + 1 < len(runs):
-            nxt = jaconv.kata2hira(runs[n + 1][1])
-            end = rd.find(nxt, cur + 1)
-            if end < 0:
-                return None
-        else:
-            end = len(rd)
-        if end <= cur:
-            return None
-        out.append((t, rd[cur:end])); cur = end
-    return out if cur == len(rd) else None
 
 
 import os
@@ -994,6 +907,8 @@ def line_box(d, f, size, x, y, l):
 def save_layout(page, size, balloons):
     """layout/<page>.json: every balloon's Japanese as drawn, line by line, with the
     English it replaced. Not used by the PDF; it is what makes the text tappable."""
+    if MODE == "ja":  # the readings drawn above the text, for the reader's tooltip
+        balloons = [dict(b, ruby=[list(g) for g in ruby_groups(b["text"])]) for b in balloons]
     (wd / "layout" / f"{page}.json").write_text(json.dumps(
         {"size": list(size), "balloons": balloons}, ensure_ascii=False))
 
