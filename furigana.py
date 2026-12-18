@@ -58,11 +58,61 @@ def _word_groups(i, sfc, rd):
     return out
 
 
+def _dist(a, b):
+    d = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, d[0] = d[0], i
+        for j, cb in enumerate(b, 1):
+            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (ca != cb))
+    return d[-1]
+
+
+def _split_like(text, old, rd):
+    """A corrected whole-word reading cut back into the word's old pieces, so it can
+    still break across lines (render.py drops a ruby group that spans a line break):
+    一週間 いっしゅうかん over 一|いち 週間|しゅうかん -> 一|いっ 週間|しゅうかん. Each piece
+    is the slice of the new reading closest to its old reading (sound changes only move
+    a kana or two); kana between pieces must match. None if it does not line up."""
+    out, k = [], 0
+    for n, (gs, ge, gr) in enumerate(old):
+        if n:
+            between = jaconv.kata2hira(text[old[n - 1][1]:gs])
+            if not rd.startswith(between, k):
+                return None
+            k += len(between)
+        if n == len(old) - 1:
+            piece = rd[k:]
+        else:
+            nxt_kana = jaconv.kata2hira(text[ge:old[n + 1][0]])
+            best = None
+            for L in range(max(1, len(gr) - 2), len(gr) + 3):
+                cand = rd[k:k + L]
+                if len(cand) < L or (nxt_kana and not rd.startswith(nxt_kana, k + L)):
+                    continue
+                score = (_dist(cand, gr), abs(L - len(gr)))
+                if best is None or score < best[0]:
+                    best = (score, cand)
+            if best is None:
+                return None
+            piece = best[1]
+        if not piece:
+            return None
+        out.append((gs, ge, piece)); k += len(piece)
+    return out
+
+
 def ruby_groups(text):
     """UniDic's groups with any settled fixes for this text applied."""
     groups = _unidic_groups(text)
     for s, e, rd in FIXES.get(text, []):
-        groups = [g for g in groups if g[1] <= s or g[0] >= e] + _word_groups(s, text[s:e], rd)
+        old = [g for g in groups if g[0] >= s and g[1] <= e]
+        new = _word_groups(s, text[s:e], rd)
+        if len(old) >= 2 and len(new) == 1:
+            ns, ne, nr = new[0]
+            split = _split_like(text, [g for g in old if g[0] >= ns and g[1] <= ne], nr)
+            if split and split[0][0] == ns and split[-1][1] == ne:
+                new = split
+        groups = [g for g in groups if g[1] <= s or g[0] >= e] + new
     return sorted(groups)
 
 
