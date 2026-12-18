@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 FURIGANA = "https://reading.hexgeta.com/api/furigana/"
 KANJI = re.compile(r"[一-鿿々]")
 KATA = re.compile(r"[ァ-ヶ]")
+WORDCH = re.compile("[\u3041-\u3096\u30a1-\u30fa\u30fc\u4e00-\u9fff\u3005\u3006\u30f5\u30f6]")
 hira = lambda s: "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
 
 
