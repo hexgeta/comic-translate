@@ -35,10 +35,16 @@ is translated by a `claude -p` call that reads the page image.
   `~/comic-jobs/<name>/`; every step is resumable, so re-running after an interruption or a
   usage-limit pause continues where it stopped.
 - Page 1 is kept as published (covers); `--no-keep-cover` re-letters it too.
+- Japanese books then get a `gloss` step (`gloss.py`): every word of every balloon is
+  glossed once, on the subscription, into `glosses/<page>.json`, for the reading app's
+  comic reader (published by vps-ops `comics-publish`). It is resumable and only redoes
+  balloons whose text changed, so run it again after a re-render.
+- On the VPS, run long jobs under `~/bin/oneoff NAME --mem 1000M -- …` (memory-capped),
+  and run OCR on the Mac for big books: it needs ~1 GB.
 - A book takes roughly 20-30 s per page with 3 workers. On a Claude subscription it pauses
   itself before using more than 50% of the 5-hour window (`FIVE_HOUR_CAP=0.7` to raise).
-- For a long book, start it in the background (`nohup ... &`) and tell the user where the
-  log and the output will be.
+- For a long book, start it in the background and tell the user where the log and the
+  output will be.
 
 ## After a run
 
