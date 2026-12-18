@@ -922,6 +922,32 @@ def split_item(groups, tr):
     return parts
 
 
+def merge_tangled(items, byid):
+    """Several translations naming one block: the OCR read joined balloons (side by side,
+    or one above the other) as one block, and the translator gave each balloon its own
+    line. Sharing the block's English lines out between them gave each a sliver, lettered
+    tiny on top of the other (or not at all when OCR missed a balloon's text). Letter them
+    as one text across the block instead, in the translator's order — the way a single
+    translation of the same block is lettered, which reads well."""
+    out, owner = [], {}
+    for it in items:
+        tgt = next((owner[i] for i in it["ids"] if i in owner and i in byid), None)
+        if tgt is None:
+            m = dict(it, ids=list(it["ids"]))
+            out.append(m)
+            for i in it["ids"]:
+                owner.setdefault(i, m)
+            continue
+        sep = "" if CJK else " "
+        tgt["tr"] = sep.join(x for x in (tgt.get("tr", "").strip(), it.get("tr", "").strip()) if x)
+        tgt["en"] = " ".join(x for x in (tgt.get("en", ""), it.get("en", "")) if x)
+        for i in it["ids"]:
+            if i not in tgt["ids"]:
+                tgt["ids"].append(i)
+            owner.setdefault(i, tgt)
+    return out
+
+
 def share_blocks(items, byid):
     """Blocks per item. When the OCR ran neighbouring balloons together, the translator returns
     several items naming the same block: give each item the block's lines that match its own
@@ -1024,9 +1050,10 @@ def render(page):
         out.save(wd / "pages_tr" / f"{page}.jpg", quality=92)
         save_layout(page, out.size, [dict(b, text="".join(ln["text"] for ln in b["lines"])) for _, b in sorted(para.items())])
         return f"text page, {len(items)} paragraphs"
-    item_bs = share_blocks(res["items"], byid)
+    items = merge_tangled(res["items"], byid)
+    item_bs = share_blocks(items, byid)
     jobs = []
-    for it in res["items"]:
+    for it in items:
         bs = item_bs[id(it)]
         if not bs or not it.get("tr", "").strip():
             continue
@@ -1101,7 +1128,8 @@ def render(page):
             mask = ndimage.binary_dilation(mask, iterations=3)
             bg = int(np.median(win[win > 200])) if (win > 200).any() else 255
             erase(a, Y0, X0, mask)
-        tr = fullwidth(tr_raw)
+        # letterers' shout marks (=HAH!=) come through the translation as stray equals signs
+        tr = fullwidth(re.sub(r"[=＝]", "", tr_raw).strip())
         rws = rows_of(bs)
         if sw and len(srows) >= len(rws):
             rws = srows  # the full lettering shape, incl. lines OCR missed
