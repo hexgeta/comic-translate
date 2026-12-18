@@ -4,6 +4,9 @@ tokeniser (kuromoji, /api/furigana) disagree, and settle each one with Claude.
 
     reading_check.py WORKDIR find      -> WORKDIR/reading_disagree.json
     reading_check.py WORKDIR settle    -> WORKDIR/ruby_fix.json  {balloon text: [[s, e, reading], ...]}
+    reading_check.py WORKDIR audit     every balloon's shown readings checked by Claude; wrong
+                                       ones added to ruby_fix.json (catches what both
+                                       tokenisers get wrong alike: 一か月 read いちかげつ)
 
 Neither tokeniser is always right: UniDic printed 下 in ビルの下で as もと, kuromoji read
 放って as はなって. Only where they disagree is it worth asking; Claude reads the sentence
@@ -124,6 +127,99 @@ def settle(wd, per_call=60):
     print(f"{len(flat)} words checked, {changed} printed readings corrected in {len(fix)} balloons")
 
 
+def shown_words(text, ruby):
+    """[(start, end, word, reading)] as the page and the popup show them: the tokeniser's
+    words, read from the printed furigana where it covers every kanji (applyRuby)."""
+    out, at = [], 0
+    for p in parts_of(text):
+        base, rd = p.get("base") or "", p.get("reading") or ""
+        i = text.find(base, at)
+        if not base or i < 0 or i - at > 3:
+            continue
+        at = i + len(base)
+        s, e = i, i + len(base)
+        while s < e and not WORDCH.match(text[s]):
+            s += 1
+        while e > s and not WORDCH.match(text[e - 1]):
+            e -= 1
+        w = text[s:e]
+        if not KANJI.search(w):
+            continue
+        inside = sorted(g for g in ruby if g[0] < e and g[1] > s)
+        r = hira(rd)
+        if inside and not any(g[0] < s or g[1] > e for g in inside):
+            rr, k = "", s
+            for gs, ge, gr in inside:
+                rr += hira(text[k:gs]) + gr; k = ge
+            rr += hira(text[k:e])
+            if not KANJI.search(rr):
+                r = rr
+        if r and not KANJI.search(r):
+            out.append((s, e, w, r))
+    return out
+
+
+AUDIT = """Check the furigana readings in these Japanese comic balloons. Each balloon lists its words with kanji and the reading shown for each. Find readings that are WRONG for how the word is used in that sentence: wrong sound changes (一か月 is いっかげつ, not いちかげつ; 一本 いっぽん; 三杯 さんばい), wrong choice between readings (下 in ビルの下 is した), a name read wrongly, a counter read wrongly. Ignore readings that are acceptable.
+
+{items}
+
+Output ONLY JSON with just the wrong ones: {{"<balloon id>": {{"<word exactly as listed>": "<correct hiragana reading of the whole word>"}}}}; {{}} if all are right."""
+
+
+def audit(wd, per_call=40):
+    import translate as T
+    import furigana as F
+    T.LOG = wd / "reading_check.log"
+    F.load_fixes(wd)
+    balloons = []
+    for f in sorted((wd / "layout").glob("p-*.json")):
+        for b in json.load(open(f)).get("balloons", []):
+            if KANJI.search(b.get("text", "")):
+                balloons.append((f.stem, b["text"], b.get("en", "")))
+    cache_f = wd / "reading_audit_words.json"
+    cache = json.load(open(cache_f)) if cache_f.exists() else {}
+    todo = [t for _, t, _ in balloons if t not in cache]
+    with ThreadPoolExecutor(4) as pool:
+        for t, ws in zip(todo, pool.map(lambda t: shown_words(t, [list(g) for g in F.ruby_groups(t)]), todo)):
+            cache[t] = ws
+    cache_f.write_text(json.dumps(cache, ensure_ascii=False))
+    ans_f = wd / "reading_audit.json"
+    answers = json.load(open(ans_f)) if ans_f.exists() else {}
+    items = [(str(n), p, t, en) for n, (p, t, en) in enumerate(balloons) if cache.get(t)]
+    pending = [x for x in items if x[0] not in answers]
+    T.log(f"audit: {len(items)} balloons with kanji words, {len(pending)} to check")
+    for k in range(0, len(pending), per_call):
+        chunk = pending[k:k + per_call]
+        lines = "\n".join(f"[{n}] {t}\n  English: {en[:160]}\n  " + ", ".join(f"{w}={r}" for _, _, w, r in cache[t]) for n, _, t, en in chunk)
+        got = None
+        for attempt in range(3):
+            T.wait_for_room(1)
+            try:
+                res = T.claude(AUDIT.format(items=lines), "sonnet")
+                got = json.loads(re.search(r"\{.*\}", res, re.S).group(0))
+                break
+            except Exception as ex:
+                T.log(f"audit {k}: attempt {attempt + 1} failed: {ex}"); time.sleep(20)
+        if got is None:
+            continue
+        for n, _, _, _ in chunk:
+            answers[n] = got.get(n) or {}
+        ans_f.write_text(json.dumps(answers, ensure_ascii=False))
+        T.log(f"audit [{min(k + per_call, len(pending))}/{len(pending)}] 5h {T.usage['five']:.0%} week {T.usage['week']:.0%}")
+    fix = json.load(open(wd / "ruby_fix.json")) if (wd / "ruby_fix.json").exists() else {}
+    added, pages = 0, set()
+    for n, p, t, _ in items:
+        for w, r in (answers.get(n) or {}).items():
+            r = hira(str(r).strip())
+            for s0, e0, ww, shown in cache[t]:
+                if ww == w and r and r != shown and not KANJI.search(r):
+                    fix[t] = [g for g in fix.get(t, []) if not (g[0] < e0 and g[1] > s0)] + [[s0, e0, r]]
+                    added += 1; pages.add(p)
+    (wd / "ruby_fix.json").write_text(json.dumps(fix, ensure_ascii=False, indent=0))
+    (wd / "audit_pages.txt").write_text(" ".join(sorted(pages)))
+    print(f"audit: {added} readings corrected on {len(pages)} pages")
+
+
 if __name__ == "__main__":
     wd = Path(sys.argv[1]).expanduser()
-    {"find": find, "settle": settle}[sys.argv[2]](wd)
+    {"find": find, "settle": settle, "audit": audit}[sys.argv[2]](wd)
