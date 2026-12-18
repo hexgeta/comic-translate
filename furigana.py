@@ -25,7 +25,48 @@ FAMILY_SUFFIX = ("さん", "ちゃん", "様", "さま")
 READING_FIX = {"明日": "あした"}
 
 
+# Readings settled by reading_check.py where UniDic was wrong in context (下 in ビルの下
+# read もと): {balloon text: [[start, end, reading of the whole word], ...]}.
+FIXES = {}
+
+
+def load_fixes(wd):
+    f = Path(wd) / "ruby_fix.json"
+    FIXES.clear()
+    if f.exists():
+        FIXES.update(json.load(open(f)))
+
+
+def _word_groups(i, sfc, rd):
+    """Ruby for one word at i with reading rd: okurigana trimmed, inner kana bare."""
+    out = []
+    s0, s1 = 0, len(sfc)
+    while s1 > s0 and not _is_kanji(sfc[s1 - 1]) and rd and rd[-1] == jaconv.kata2hira(sfc[s1 - 1]):
+        s1 -= 1; rd = rd[:-1]
+    while s0 < s1 and not _is_kanji(sfc[s0]) and rd and rd[0] == jaconv.kata2hira(sfc[s0]):
+        s0 += 1; rd = rd[1:]
+    if rd and s1 > s0:
+        chunks = _split_inner_kana(sfc[s0:s1], rd)
+        if chunks:
+            k = i + s0
+            for base, r in chunks:
+                if r:
+                    out.append((k, k + len(base), r))
+                k += len(base)
+        else:
+            out.append((i + s0, i + s1, rd))
+    return out
+
+
 def ruby_groups(text):
+    """UniDic's groups with any settled fixes for this text applied."""
+    groups = _unidic_groups(text)
+    for s, e, rd in FIXES.get(text, []):
+        groups = [g for g in groups if g[1] <= s or g[0] >= e] + _word_groups(s, text[s:e], rd)
+    return sorted(groups)
+
+
+def _unidic_groups(text):
     """[(start, end, hiragana)] for every run of kanji, readings from UniDic; okurigana trimmed."""
     out, pos = [], 0
     words = list(_tagger(text))
@@ -101,6 +142,7 @@ def _split_inner_kana(base, rd):
 
 def add_to_layouts(wd):
     """Backfill: ruby for every balloon of an already rendered book."""
+    load_fixes(wd)
     n = 0
     for f in sorted((Path(wd) / "layout").glob("p-*.json")):
         lay = json.load(open(f))

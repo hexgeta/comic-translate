@@ -195,6 +195,8 @@ def wrap_widths(text, f, d, widths):
 
 
 from furigana import ruby_groups, _is_kanji  # noqa: E402  (UniDic readings, shared with the layout files)
+import furigana as _furigana  # noqa: E402
+_furigana.load_fixes(wd)  # readings settled by reading_check.py
 RUBY = 0.5   # furigana size relative to the text
 GAP = 1.10   # text line height (without furigana) relative to size
 
