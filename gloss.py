@@ -113,10 +113,10 @@ def job(chunk, wd, args, total):
             if clean or not words:
                 cur[text] = clean
         f.write_text(json.dumps(cur, ensure_ascii=False))
-    with T.lock:
+    with T.lock:  # not held while logging: T.log takes the same lock
         T.stats["done"] += len(chunk)
-        T.log(f"[{T.stats['done']}/{total}] {chunk[0][0]}..{chunk[-1][0]} "
-              f"5h {T.usage['five']:.0%} week {T.usage['week']:.0%}")
+        done = T.stats["done"]
+    T.log(f"[{done}/{total}] {chunk[0][0]}..{chunk[-1][0]} 5h {T.usage['five']:.0%} week {T.usage['week']:.0%}")
 
 
 def main():
