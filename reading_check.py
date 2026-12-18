@@ -46,6 +46,12 @@ def disagreements(text, ruby):
         if not KANJI.search(base) or not rd:
             continue
         s, e = i, i + len(base)
+        # the tokeniser glues punctuation to the word beside it (思う。); its reading doesn't
+        while s < e and not WORDCH.match(text[s]):
+            s += 1
+        while e > s and not WORDCH.match(text[e - 1]):
+            e -= 1
+        base = text[s:e]
         inside = sorted(g for g in ruby if g[0] < e and g[1] > s)
         if not inside or any(g[0] < s or g[1] > e for g in inside):
             continue
