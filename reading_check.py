@@ -179,8 +179,12 @@ def audit(wd, per_call=40):
     cache_f = wd / "reading_audit_words.json"
     cache = json.load(open(cache_f)) if cache_f.exists() else {}
     todo = [t for _, t, _ in balloons if t not in cache]
+    # The UniDic tagger is not thread-safe (shared, it returned scrambled readings: 結構
+    # read の), so the printed readings are worked out here, one balloon at a time; only
+    # the reading app's API calls run in parallel.
+    ruby = {t: [list(g) for g in F.ruby_groups(t)] for t in todo}
     with ThreadPoolExecutor(4) as pool:
-        for t, ws in zip(todo, pool.map(lambda t: shown_words(t, [list(g) for g in F.ruby_groups(t)]), todo)):
+        for t, ws in zip(todo, pool.map(lambda t: shown_words(t, ruby[t]), todo)):
             cache[t] = ws
     cache_f.write_text(json.dumps(cache, ensure_ascii=False))
     ans_f = wd / "reading_audit.json"
