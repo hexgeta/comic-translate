@@ -9,6 +9,10 @@ Env: KEEP_PAGES=p-000,...  pages left as published (covers); RDEBUG=1 logs the l
 """
 import json, os, re, sys
 from pathlib import Path
+# comic.py launches each step with `python -I` (isolated mode), which strips
+# the script's own directory from sys.path. The sibling `from furigana import`
+# below fails without this. Put the dir back explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
