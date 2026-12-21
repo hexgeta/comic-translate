@@ -969,7 +969,7 @@ def render(page):
             # prose is drawn from its origin; line_box wants the ink top, as draw_lines has it
             b["lines"].append(line_box(d, ff, fs, x, y + fs * INK, l))
         out.save(wd / "pages_tr" / f"{page}.jpg", quality=92)
-        save_layout(page, out.size, [dict(b, text="".join(ln["text"] for ln in b["lines"])) for _, b in sorted(para.items())])
+        save_layout(page, out.size, [dict(b, text=("" if CJK else " ").join(ln["text"] for ln in b["lines"])) for _, b in sorted(para.items())])
         return f"text page, {len(items)} paragraphs"
     items = merge_tangled(res["items"], byid)
     item_bs = share_blocks(items, byid)
@@ -1098,18 +1098,36 @@ def render(page):
             drawn.append((x - size * 0.2, y - size * (RUBY + 0.2), x + w + size * 0.2, y + size * 1.1))
             lines.append(line_box(d, f, size, x, y, l))
         if lines:
-            balloons.append({"text": "".join(ln["text"] for ln in lines), "en": en, "lines": lines})
+            balloons.append({"text": ("" if CJK else " ").join(ln["text"] for ln in lines), "en": en, "lines": lines})
     out.save(wd / "pages_tr" / f"{page}.jpg", quality=92)
     save_layout(page, out.size, balloons)
     return f"{len(places)} balloons"
 
 
-for page in sorted(blocks_all):
-    if only and page not in only:
-        continue
+# Parallel render. Each page is a few seconds of CPU-bound work (numpy
+# inpainting + PIL text layout); CPython's GIL rules that out for threads,
+# so fan out to processes. multiprocessing.Pool with fork lets every worker
+# inherit the already-loaded blocks_all / fonts, no re-parse per worker.
+def _render_one(page):
     try:
-        print(page, render(page), flush=True)
+        return page, render(page), None
     except Exception as e:
-        import shutil, traceback
+        import shutil
         shutil.copy(wd / "pages" / f"{page}.jpg", wd / "pages_tr" / f"{page}.jpg")
-        print(page, "ERROR (kept English page):", repr(e), flush=True)
+        return page, None, repr(e)
+
+
+if __name__ == "__main__":
+    import multiprocessing as _mp
+    todo = [p for p in sorted(blocks_all) if not only or p in only]
+    # RENDER_WORKERS override, otherwise cpu_count capped at 4 (this box has 4
+    # cores and other services share it; more just thrashes the JPEG writes).
+    nw = int(os.environ.get("RENDER_WORKERS", "0")) or min(_mp.cpu_count() or 1, 4)
+    if nw <= 1 or len(todo) <= 1:
+        for page in todo:
+            p, msg, err = _render_one(page)
+            print(p, "ERROR (kept English page):" if err else "", msg if msg else err, flush=True)
+    else:
+        with _mp.get_context("fork").Pool(nw) as pool:
+            for p, msg, err in pool.imap_unordered(_render_one, todo):
+                print(p, "ERROR (kept English page):" if err else "", msg if msg else err, flush=True)
