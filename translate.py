@@ -118,7 +118,7 @@ Previous page's text, for context: {prev}
 Tasks:
 1. Using the image, decide which blocks are dialogue balloons, captions, narration, or small sound words inside balloons. Several ids may belong to ONE balloon (the detector split it): put them together in one item. The reverse also happens: one id may run several separate balloons together; then output one item per balloon, each listing that id, with only that balloon's English.
 2. Correct the English from the image, including lines the OCR missed.
-3. Translate into natural {lang} as a professional comic translation would read: character voices, tone, swearing kept natural. Keep it concise so it fits the balloon. For {lang} sound words inside balloons (GASP, UHH, HUH?), use the {lang} equivalent.
+3. Translate into natural {lang} as a professional comic translation would read: character voices, tone, swearing kept natural. Keep it concise so it fits the balloon. For {lang} sound words inside balloons (GASP, UHH, HUH?), use the {lang} equivalent. MATCH THE CASE OF THE ENGLISH — if the English in a block is ALL CAPS (comic-book dialogue convention), the translation stays ALL CAPS; if mixed case (captions, narration, a sign), keep it mixed case.
 4. Skip (do not translate): sound effects drawn into the artwork, signs, logos, licence plates, page numbers, credits/legal fine print, and anything that is not real text.
 
 Output ONLY this JSON, nothing else:
