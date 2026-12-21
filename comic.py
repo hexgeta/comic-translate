@@ -33,7 +33,11 @@ FONTS = {  # font key -> (file, download URL); all SIL Open Font License
     "zh-hans": ("NotoSansSC.ttf", f"{GF}/notosanssc/NotoSansSC%5Bwght%5D.ttf"),
     "zh-hant": ("NotoSansTC.ttf", f"{GF}/notosanstc/NotoSansTC%5Bwght%5D.ttf"),
     "ko": ("NotoSansKR.ttf", f"{GF}/notosanskr/NotoSansKR%5Bwght%5D.ttf"),
-    "latin": ("NotoSans.ttf", f"{GF}/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf"),
+    # Comic lettering for space-separated languages: Bangers (Google Fonts, SIL
+    # OFL), a display font that reads as hand-lettered dialogue. ALL CAPS only
+    # (translate.py matches the English's case, which is CAPS in the balloons),
+    # covers Latin Extended for Portuguese / Spanish / French diacritics.
+    "latin": ("Bangers.ttf", f"{GF}/bangers/Bangers-Regular.ttf"),
 }
 UNSUPPORTED = ("arab", "hebrew", "persian", "farsi", "urdu", "yiddish", "hindi", "bengali",
                "tamil", "telugu", "marathi", "gujarati", "punjabi", "thai", "lao", "khmer", "burmese")
