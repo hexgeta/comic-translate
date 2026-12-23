@@ -156,12 +156,16 @@ def main():
         step("render", [HERE / "render.py", wd, font],
              env={"KEEP_PAGES": "" if a.no_keep_cover else "p-000", "RENDER_MODE": mode})
         step("pdf", [HERE / "topdf.py", wd / "pages_tr", out])
-        if mode == "ja":
-            # word meanings for the reading app's comic reader; the PDF is done either way
-            try:
-                step("gloss", [HERE / "gloss.py", wd, "--title", title, "--workers", min(a.workers, 2), "--model", a.model])
-            except BaseException as e:
-                notify(f"⚠️ comic-translate {title}: glosses failed ({e}); re-run gloss.py to finish")
+        # Word meanings for the reading app's comic reader — every language.
+        # Japanese uses the kuromoji tokeniser; space-separated languages use
+        # the same Unicode-letter split the reader does. The PDF is done
+        # either way, so a gloss failure never blocks a successful build.
+        try:
+            step("gloss", [HERE / "gloss.py", wd,
+                           "--title", title, "--lang", a.lang,
+                           "--workers", min(a.workers, 2), "--model", a.model])
+        except BaseException as e:
+            notify(f"⚠️ comic-translate {title}: glosses failed ({e}); re-run gloss.py to finish")
     except BaseException as e:
         notify(f"❌ comic-translate {title}: {e}")
         raise
